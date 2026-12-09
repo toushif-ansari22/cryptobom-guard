@@ -1,0 +1,5 @@
+tls:
+  min_version: TLSv1.3
+  groups: X25519MLKEM768
+  cipher: AES-256-GCM
+  hash: SHA-256
