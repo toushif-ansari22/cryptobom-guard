@@ -77,3 +77,6 @@ RULES = [
     Rule("MLDSA", "ML-DSA", "signature", "algorithm", "pqc", 0, None,
          _r(r"(?<![A-Za-z0-9])(?:ML-DSA(?:-\d+)?|Dilithium\d*)(?![A-Za-z0-9])", I), "PQC-ready."),
 ]
+
+# RSA key sizes we recognise when reading numbers out of code
+KNOWN_SIZES = {512, 768, 1024, 1536, 2048, 3072, 4096, 7680, 8192}
