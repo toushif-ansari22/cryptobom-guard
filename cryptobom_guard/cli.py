@@ -8,6 +8,7 @@ from collections import OrderedDict
 from .cbom import build_cbom
 from .risk import effective_score, readiness
 from .scanner import scan_path
+from .validate import validate_cbom
 
 ICON = {"broken": "BROKEN ", "quantum-vulnerable": "QUANTUM", "ok": "ok     ", "pqc": "PQC-OK "}
 
@@ -36,7 +37,33 @@ def cmd_scan(args):
         json.dump(cbom, fh, indent=2)
     _summary(findings, args.sensitivity)
     print("CBOM written to %s (%d crypto assets)" % (args.output, len(cbom["components"])))
+    if args.validate:
+        return _report_validation(cbom)
     return 0
+
+
+def _report_validation(document):
+    errors = validate_cbom(document)
+    if errors is None:
+        print("validation skipped: install jsonschema (pip install -r requirements.txt)")
+        return 3
+    if errors:
+        print("CBOM INVALID against CycloneDX 1.6 (%d error(s)):" % len(errors))
+        for e in errors[:20]:
+            print("  - " + e)
+        return 1
+    print("CBOM valid: passes the official CycloneDX 1.6 JSON schema")
+    return 0
+
+
+def cmd_validate(args):
+    try:
+        with open(args.file, "r", encoding="utf-8") as fh:
+            document = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print("error: cannot read %s: %s" % (args.file, exc), file=sys.stderr)
+        return 2
+    return _report_validation(document)
 
 
 def cmd_gate(args):
@@ -65,7 +92,13 @@ def main(argv=None):
     s.add_argument("--sensitivity", choices=["low", "medium", "high"], default="medium",
                    help="how long the protected data must stay secret (affects quantum risk)")
     s.add_argument("--exclude", action="append", default=[], help="directory name to skip")
+    s.add_argument("--validate", action="store_true",
+                   help="also validate the CBOM against the CycloneDX 1.6 schema")
     s.set_defaults(func=cmd_scan)
+
+    v = sub.add_parser("validate", help="validate a CBOM file against the CycloneDX 1.6 schema")
+    v.add_argument("file")
+    v.set_defaults(func=cmd_validate)
 
     g = sub.add_parser("gate", help="CI/CD gate: exit 1 if deprecated crypto is found")
     g.add_argument("path")
