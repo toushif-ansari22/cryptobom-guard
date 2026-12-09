@@ -1,17 +1,18 @@
 # cbom-ignore-file
 """Source scanner: walks a directory and finds cryptographic usage.
 
-Week 1 MVP: line-based regex for all languages + a Python AST pass that
-reads RSA key sizes from function calls. Week 2+: replace regex with
-Tree-sitter for real multi-language AST parsing.
+Java and Go files go through the Tree-sitter scanner (ast_scanner). Python
+uses the stdlib `ast` module for RSA key sizes plus regex. Everything else,
+and any file when Tree-sitter is not installed, uses the regex scanner.
 """
 import ast
 import os
 import re
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Optional
 
-from .rules import RULES
+from . import ast_scanner
+from .rules import KNOWN_SIZES, RULES
 
 SCAN_EXT = {
     ".py", ".java", ".kt", ".go", ".rs", ".c", ".h", ".cpp", ".cc", ".cs",
@@ -24,10 +25,10 @@ IGNORE_LINE = "cbom-ignore"
 IGNORE_FILE = "cbom-ignore-file"
 COMMENT_PREFIXES = ("#", "//", "/*", "*")
 MAX_FILE_BYTES = 1_000_000
+USE_AST = True  # set False to force the regex scanner everywhere
 
 KEY_SIZE_RE = re.compile(r"\brsa\D{0,40}?(\d{3,4})\b", re.I)
 GENRSA_RE = re.compile(r"genrsa\b[^\n]*?\b(\d{3,4})\b", re.I)
-KNOWN_SIZES = {512, 768, 1024, 1536, 2048, 3072, 4096, 7680, 8192}
 
 
 @dataclass
@@ -44,6 +45,12 @@ class Finding:
     param: Optional[str]
     advice: str
     snippet: str
+
+
+def _from_rule(rule, path, line, snippet):
+    return Finding(path, line, rule.name, rule.id, rule.status, rule.base_score,
+                   rule.primitive, rule.asset_type, rule.version, None,
+                   rule.advice, snippet)
 
 
 def _sized_rsa(path, line, size, snippet):
@@ -104,29 +111,59 @@ def _dedupe(findings):
     return [f for f in unique if not (f.name == "RSA" and (f.path, f.line) in sized_lines)]
 
 
-def scan_text(text, relpath):
-    if IGNORE_FILE in "\n".join(text.splitlines()[:5]):
-        return []
+def _scan_with_ast(text, relpath, ext):
+    """Tree-sitter path. Returns None if this file type is not supported."""
+    result = ast_scanner.extract(text, ext)
+    if result is None:
+        return None
+    tokens, sizes = result
+    lines = text.splitlines()
     out = []
-    for no, line in enumerate(text.splitlines(), 1):
+
+    def usable(no):
+        return 1 <= no <= len(lines) and IGNORE_LINE not in lines[no - 1]
+
+    for no, token in tokens:
+        if not usable(no):
+            continue
+        for rule in RULES:
+            if rule.pattern.search(token):
+                out.append(_from_rule(rule, relpath, no, lines[no - 1].strip()[:120]))
+    for no, size in sizes:
+        if usable(no):
+            out.append(_sized_rsa(relpath, no, size, lines[no - 1].strip()[:120]))
+    return out
+
+
+def _scan_with_regex(text, relpath):
+    out = []
+    lines = text.splitlines()
+    for no, line in enumerate(lines, 1):
         s = line.strip()
         if not s or IGNORE_LINE in line or s.startswith(COMMENT_PREFIXES):
             continue
         snippet = s[:120]
         for rule in RULES:
             if rule.pattern.search(line):
-                out.append(Finding(relpath, no, rule.name, rule.id, rule.status,
-                                   rule.base_score, rule.primitive, rule.asset_type,
-                                   rule.version, None, rule.advice, snippet))
+                out.append(_from_rule(rule, relpath, no, snippet))
         for rx in (KEY_SIZE_RE, GENRSA_RE):
             m = rx.search(line)
             if m and int(m.group(1)) in KNOWN_SIZES:
                 out.append(_sized_rsa(relpath, no, int(m.group(1)), snippet))
     if relpath.endswith(".py"):
-        lines = text.splitlines()
         for no, size in _py_rsa_sizes(text):
             if no <= len(lines) and IGNORE_LINE not in lines[no - 1]:
                 out.append(_sized_rsa(relpath, no, size, lines[no - 1].strip()[:120]))
+    return out
+
+
+def scan_text(text, relpath):
+    if IGNORE_FILE in "\n".join(text.splitlines()[:5]):
+        return []
+    ext = os.path.splitext(relpath)[1].lower()
+    out = _scan_with_ast(text, relpath, ext) if USE_AST else None
+    if out is None:
+        out = _scan_with_regex(text, relpath)
     return _dedupe(out)
 
 
