@@ -10,6 +10,7 @@ and exports a standard **CycloneDX 1.6 CBOM** (Cryptographic Bill of Materials).
 ## Quick start
 
 ```bash
+pip install -r requirements.txt   # optional: enables the Tree-sitter scanner
 python -m cryptobom_guard scan samples/vulnerable_services -o cbom.json --sensitivity high
 python -m cryptobom_guard gate samples/vulnerable_services   # exit 1 = blocked crypto found
 python -m cryptobom_guard gate samples/modern_service        # exit 0
@@ -23,11 +24,12 @@ Suppress a finding on a line with `cbom-ignore`, or a whole file with
 
 | Module | Status |
 |---|---|
-| Source scanner (regex, multi-language) + Python AST RSA key sizes | done (MVP) |
+| Source scanner: regex for all files, Python `ast` for RSA sizes | done (MVP) |
+| Tree-sitter AST scanner (Java, Go): ignores comments, reads multi-line RSA key sizes | done (v1) |
 | Risk scoring (sensitivity-weighted) + Quantum Readiness Score | done (v1) |
 | CycloneDX CBOM generator | done (not yet validated against the official schema) |
 | CI/CD policy gate | done |
-| Tree-sitter AST scanner | TODO |
+| Tree-sitter for more languages (C/C++, JS, Rust) | TODO |
 | Binary / Docker layer scanner | TODO |
 | Passive TLS fingerprinter (own lab traffic only) | TODO |
 | Auto-remediation PR bot | TODO |
@@ -45,7 +47,9 @@ Suppress a finding on a line with `cbom-ignore`, or a whole file with
 
 ## Known limitations
 
-- Detection is line-based regex, so it can miss multi-line constructs and
-  can false-positive on strings. Tree-sitter replaces this next.
+- Java and Go use Tree-sitter; other languages and config files still use
+  line-based regex (can false-positive on strings, miss multi-line code).
+- RSA key size on a different line is only linked to getInstance("RSA") within
+  the same Java method; it does not follow values through variables yet.
 - Algorithm names inside comments are skipped on purpose.
 - Risk scoring is a simple explainable first version.

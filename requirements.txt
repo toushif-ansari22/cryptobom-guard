@@ -1,2 +1,5 @@
-# Week 1 MVP uses only the Python standard library (3.8+).
-# Planned: tree-sitter (Week 1-2), scapy/pyshark (TLS), jsonschema (CBOM validation)
+# Optional but recommended: real AST parsing for Java and Go.
+# Without these, CryptoBOM-Guard falls back to the regex scanner automatically.
+tree-sitter>=0.23
+tree-sitter-java>=0.23
+tree-sitter-go>=0.23
